@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sudoku</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #f0f4f8;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    color: #1a202c;
+    margin-bottom: 8px;
+    letter-spacing: -0.5px;
+  }
+
+  .subtitle {
+    color: #718096;
+    font-size: 0.9rem;
+    margin-bottom: 24px;
+  }
+
+  .board-wrapper {
+    background: #fff;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.10);
+    display: inline-block;
+  }
+
+  #board {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    border: 3px solid #2d3748;
+    border-radius: 4px;
+    overflow: hidden;
+    width: min(100vw - 80px, 450px);
+    height: min(100vw - 80px, 450px);
+  }
+
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(14px, 3.5vw, 22px);
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid #cbd5e0;
+    background: #fff;
+    transition: background 0.1s;
+    user-select: none;
+    position: relative;
+    color: #2d3748;
+  }
+
+  /* Thick borders for 3x3 subgrids */
+  .cell:nth-child(3n+1):not(:nth-child(9n+1)) { border-left: 2.5px solid #718096; }
+  .cell:nth-child(9n+1) { border-left: none; }
+
+  .cell[data-row="3"], .cell[data-row="6"] { border-top: 2.5px solid #718096; }
+
+  /* Preset (given) cells */
+  .cell.given {
+    color: #1a202c;
+    font-weight: 700;
+    cursor: default;
+    background: #f7fafc;
+  }
+
+  /* User-entered cells */
+  .cell.user {
+    color: #3182ce;
+    font-weight: 600;
+  }
+
+  .cell.selected {
+    background: #bee3f8 !important;
+  }
+
+  .cell.highlight {
+    background: #ebf8ff;
+  }
+
+  .cell.error {
+    color: #e53e3e !important;
+    background: #fff5f5 !important;
+  }
+
+  .cell.error.selected {
+    background: #fed7d7 !important;
+  }
+
+  .cell.correct {
+    color: #276749 !important;
+    background: #f0fff4 !important;
+  }
+
+  .controls {
+    margin-top: 20px;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  button {
+    padding: 10px 22px;
+    border-radius: 8px;
+    border: none;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+
+  button:active { transform: scale(0.97); }
+
+  .btn-check {
+    background: #3182ce;
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(49,130,206,0.35);
+  }
+
+  .btn-check:hover { background: #2b6cb0; }
+
+  .btn-new {
+    background: #e2e8f0;
+    color: #2d3748;
+  }
+
+  .btn-new:hover { background: #cbd5e0; }
+
+  .btn-clear {
+    background: #fff5f5;
+    color: #e53e3e;
+    border: 1px solid #fed7d7;
+  }
+
+  .btn-clear:hover { background: #fed7d7; }
+
+  .numpad {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 6px;
+    width: min(100vw - 80px, 450px);
+    margin-top: 14px;
+  }
+
+  .numpad button {
+    padding: 10px 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+    background: #edf2f7;
+    color: #2d3748;
+    border-radius: 8px;
+    box-shadow: none;
+  }
+
+  .numpad button:hover { background: #e2e8f0; }
+
+  .numpad .erase-btn {
+    font-size: 0.75rem;
+    background: #fff5f5;
+    color: #e53e3e;
+    border: 1px solid #fed7d7;
+  }
+
+  .status {
+    margin-top: 14px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    min-height: 22px;
+    text-align: center;
+  }
+
+  .status.win { color: #276749; }
+  .status.err { color: #c53030; }
+  .status.info { color: #2b6cb0; }
+</style>
+</head>
+<body>
+
+<h1>Sudoku</h1>
+<p class="subtitle">Click a cell, then type or tap a number</p>
+
+<div class="board-wrapper">
+  <div id="board"></div>
+  <div class="numpad" id="numpad"></div>
+  <div class="status" id="status"></div>
+  <div class="controls">
+    <button class="btn-check" onclick="checkPuzzle()">Check Puzzle</button>
+    <button class="btn-clear" onclick="clearErrors()">Clear Marks</button>
+    <button class="btn-new" onclick="newGame()">New Game</button>
+  </div>
+</div>
+
+<script>
+// ─── Sudoku Generator ────────────────────────────────────────────────────────
+
+function emptyGrid() {
+  return Array.from({length: 9}, () => Array(9).fill(0));
+}
+
+function isValid(grid, row, col, num) {
+  for (let c = 0; c < 9; c++) if (grid[row][c] === num) return false;
+  for (let r = 0; r < 9; r++) if (grid[r][col] === num) return false;
+  const br = Math.floor(row / 3) * 3, bc = Math.floor(col / 3) * 3;
+  for (let r = br; r < br + 3; r++)
+    for (let c = bc; c < bc + 3; c++)
+      if (grid[r][c] === num) return false;
+  return true;
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function solve(grid) {
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (grid[r][c] === 0) {
+        const nums = shuffle([1,2,3,4,5,6,7,8,9]);
+        for (const n of nums) {
+          if (isValid(grid, r, c, n)) {
+            grid[r][c] = n;
+            if (solve(grid)) return true;
+            grid[r][c] = 0;
+          }
+        }
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function generatePuzzle(clues = 35) {
+  const solution = emptyGrid();
+  solve(solution);
+
+  const puzzle = solution.map(r => [...r]);
+  let removed = 81 - clues;
+  const positions = shuffle([...Array(81).keys()]);
+
+  for (const pos of positions) {
+    if (removed <= 0) break;
+    const r = Math.floor(pos / 9), c = pos % 9;
+    puzzle[r][c] = 0;
+    removed--;
+  }
+
+  return { puzzle, solution };
+}
+
+// ─── Game State ──────────────────────────────────────────────────────────────
+
+let state = {
+  puzzle: null,
+  solution: null,
+  user: emptyGrid(),
+  selected: null,
+  checked: false,
+};
+
+// ─── DOM ─────────────────────────────────────────────────────────────────────
+
+function buildBoard() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+      cell.addEventListener('click', () => selectCell(r, c));
+      board.appendChild(cell);
+    }
+  }
+}
+
+function buildNumpad() {
+  const pad = document.getElementById('numpad');
+  pad.innerHTML = '';
+  for (let n = 1; n <= 9; n++) {
+    const btn = document.createElement('button');
+    btn.textContent = n;
+    btn.addEventListener('click', () => enterNumber(n));
+    pad.appendChild(btn);
+  }
+  // Erase button styled differently; spans last slot via CSS grid auto
+  const erase = document.createElement('button');
+  erase.className = 'erase-btn';
+  erase.textContent = '⌫';
+  erase.title = 'Erase';
+  erase.style.cssText = 'grid-column: span 9; margin-top: 4px; font-size: 1rem;';
+  erase.addEventListener('click', () => enterNumber(0));
+  pad.appendChild(erase);
+}
+
+function renderBoard() {
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const cell = getCell(r, c);
+      const given = state.puzzle[r][c] !== 0;
+      const val = given ? state.puzzle[r][c] : state.user[r][c];
+
+      cell.textContent = val || '';
+      cell.className = 'cell';
+
+      if (given) {
+        cell.classList.add('given');
+      } else if (val) {
+        cell.classList.add('user');
+      }
+
+      if (state.selected) {
+        const [sr, sc] = state.selected;
+        if (r === sr && c === sc) {
+          cell.classList.add('selected');
+        } else if (r === sr || c === sc ||
+          (Math.floor(r/3) === Math.floor(sr/3) && Math.floor(c/3) === Math.floor(sc/3))) {
+          cell.classList.add('highlight');
+        }
+      }
+    }
+  }
+  setStatus('');
+}
+
+function applyCheckResults() {
+  let anyError = false;
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const cell = getCell(r, c);
+      if (state.puzzle[r][c] !== 0) continue;
+      const val = state.user[r][c];
+      if (!val) continue;
+      if (val !== state.solution[r][c]) {
+        cell.classList.add('error');
+        cell.classList.remove('user');
+        anyError = true;
+      } else {
+        cell.classList.add('correct');
+        cell.classList.remove('user');
+      }
+    }
+  }
+
+  if (isPuzzleSolved()) {
+    setStatus('🎉 Puzzle solved! Congratulations!', 'win');
+  } else if (anyError) {
+    setStatus('Some cells are incorrect — highlighted in red.', 'err');
+  } else {
+    const filled = countFilled();
+    const empty = 81 - Object.values(state.puzzle).flat().filter(v=>v).length - filled;
+    if (empty === 0) {
+      setStatus('🎉 Puzzle solved! Congratulations!', 'win');
+    } else {
+      setStatus(`No errors found — keep going! (${empty} cells remain)`, 'info');
+    }
+  }
+}
+
+function getCell(r, c) {
+  return document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+}
+
+// ─── Interaction ─────────────────────────────────────────────────────────────
+
+function selectCell(r, c) {
+  state.selected = [r, c];
+  state.checked = false;
+  renderBoard();
+}
+
+function enterNumber(num) {
+  if (!state.selected) return;
+  const [r, c] = state.selected;
+  if (state.puzzle[r][c] !== 0) return;
+
+  state.user[r][c] = num;
+  state.checked = false;
+  renderBoard();
+
+  if (isPuzzleSolved()) {
+    renderBoard();
+    setStatus('🎉 Puzzle solved! Congratulations!', 'win');
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (!state.selected) return;
+  const [r, c] = state.selected;
+
+  if (e.key >= '1' && e.key <= '9') {
+    enterNumber(parseInt(e.key));
+  } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+    enterNumber(0);
+  } else if (e.key === 'ArrowUp'    && r > 0) { selectCell(r-1, c); }
+  else if   (e.key === 'ArrowDown'  && r < 8) { selectCell(r+1, c); }
+  else if   (e.key === 'ArrowLeft'  && c > 0) { selectCell(r, c-1); }
+  else if   (e.key === 'ArrowRight' && c < 8) { selectCell(r, c+1); }
+});
+
+// ─── Buttons ─────────────────────────────────────────────────────────────────
+
+function checkPuzzle() {
+  state.checked = true;
+  renderBoard();
+  applyCheckResults();
+}
+
+function clearErrors() {
+  renderBoard();
+  setStatus('');
+}
+
+function newGame() {
+  const { puzzle, solution } = generatePuzzle(Math.floor(Math.random() * 11) + 30);
+  state.puzzle = puzzle;
+  state.solution = solution;
+  state.user = emptyGrid();
+  state.selected = null;
+  state.checked = false;
+  renderBoard();
+  setStatus('New puzzle generated!', 'info');
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function isPuzzleSolved() {
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < 9; c++) {
+      const val = state.puzzle[r][c] || state.user[r][c];
+      if (!val || val !== state.solution[r][c]) return false;
+    }
+  return true;
+}
+
+function countFilled() {
+  let count = 0;
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < 9; c++)
+      if (state.user[r][c]) count++;
+  return count;
+}
+
+function setStatus(msg, type = '') {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status' + (type ? ' ' + type : '');
+}
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+
+buildBoard();
+buildNumpad();
+newGame();
+</script>
+</body>
+</html>
